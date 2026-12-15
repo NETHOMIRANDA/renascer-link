@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Renascer Locações — abrindo...</title>
+<style>
+  body{font-family:'Segoe UI',Arial,sans-serif;background:#1e3a5f;color:#fff;
+       display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center}
+  .cx{max-width:420px;padding:24px}
+  h1{font-size:22px;margin:0 0 8px}
+  p{opacity:.85;font-size:15px;line-height:1.5}
+  .esp{width:46px;height:46px;border:5px solid rgba(255,255,255,.25);
+       border-top-color:#fff;border-radius:50%;margin:18px auto;animation:g .9s linear infinite}
+  @keyframes g{to{transform:rotate(360deg)}}
+  #manual{display:none;margin-top:16px}
+  #manual a{display:inline-block;background:#fff;color:#1e3a5f;padding:12px 22px;
+            border-radius:8px;text-decoration:none;font-weight:700}
+  .err{background:#c0392b;border-radius:8px;padding:12px;font-size:14px;display:none;margin-top:14px}
+</style>
+</head>
+<body>
+<div class="cx">
+  <h1>🎉 Renascer Locações</h1>
+  <p id="msg">Abrindo o sistema…</p>
+  <div class="esp" id="esp"></div>
+  <div id="manual"><a id="linkManual" href="#">Abrir agora</a></div>
+  <div class="err" id="err"></div>
+</div>
+
+<script>
+(async () => {
+  // O servidor grava aqui o endereço atual do túnel (com "cache-buster")
+  const alvos = [
+    "https://raw.githubusercontent.com/NETHOMIRANDA/renascer-link/main/link.json?t=" + Date.now(),
+    "https://cdn.jsdelivr.net/gh/NETHOMIRANDA/renascer-link@main/link.json?t=" + Date.now()
+  ];
+  for (const alvo of alvos) {
+    try {
+      const r = await fetch(alvo, { cache: "no-store" });
+      if (!r.ok) continue;
+      const d = await r.json();
+      if (d && d.url && d.url.startsWith("http")) {
+        try { localStorage.setItem("renascer_ult", JSON.stringify({ url: d.url })); } catch (e) {}
+        // dá um tempinho pra pessoa reconhecer, então redireciona
+        document.getElementById("msg").textContent = "Redirecionando pro sistema…";
+        setTimeout(() => { location.href = d.url; }, 600);
+        return;
+      }
+    } catch (e) { /* tenta a próxima fonte */ }
+  }
+  // Nenhuma fonte respondeu: mostra erro e o último endereço conhecido
+  document.getElementById("esp").style.display = "none";
+  const err = document.getElementById("err");
+  err.style.display = "block";
+  err.textContent = "Não consegui pegar o endereço agora. " +
+    "Confira se o INICIAR_TABLETS.bat está rodando no PC e toque em 'Abrir agora' em alguns segundos.";
+  try {
+    const ult = JSON.parse(localStorage.getItem("renascer_ult") || "{}");
+    if (ult.url) {
+      const m = document.getElementById("manual");
+      m.style.display = "block";
+      document.getElementById("linkManual").href = ult.url;
+    }
+  } catch (e) {}
+})();
+</script>
+</body>
+</html>
