@@ -25,14 +25,30 @@
   <p id="msg">Abrindo o sistema…</p>
   <div class="esp" id="esp"></div>
   <div id="manual"><a id="linkManual" href="#">Abrir agora</a></div>
+  <div id="btnTentar" style="display:none;margin-top:12px">
+    <a href="#" style="display:inline-block;background:transparent;color:#fff;
+       border:2px solid rgba(255,255,255,.6);padding:10px 20px;border-radius:8px;
+       text-decoration:none;font-weight:600;font-size:14px">🔁 Tentar de novo</a>
+  </div>
   <div class="err" id="err"></div>
 </div>
 
 <script>
-(async () => {
+const $msg = document.getElementById("msg");
+const $err = document.getElementById("err");
+const $manual = document.getElementById("manual");
+const $linkManual = document.getElementById("linkManual");
+
+// Espera (em ms) entre as rodadas de tentativa
+const ESPERA = 6000;
+const MAX_TENTATIVAS = 8;
+
+const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Busca o endereço publicado nas várias fontes e devolve os candidatos
+// do mais novo pro mais velho (cada CDN guarda uma cópia por alguns minutos)
+async function buscarCandidatos() {
   const t = Date.now();
-  // Várias fontes do MESMO arquivo — a gente usa a mais recente entre elas
-  // (cada CDN guarda uma cópia por alguns minutos)
   const fontes = [
     "https://raw.githubusercontent.com/NETHOMIRANDA/renascer-link/main/link.json?t=" + t,
     "https://cdn.jsdelivr.net/gh/NETHOMIRANDA/renascer-link@main/link.json?t=" + t,
@@ -54,23 +70,26 @@
     return null;
   }));
 
-  // remove duplicados e ordena do mais novo pro mais velho
   const vistos = new Set();
-  const candidatos = respostas
+  const cands = respostas
     .filter(d => d && !vistos.has(d.url) && vistos.add(d.url))
     .sort((a, b) => String(b.atualizado || "").localeCompare(String(a.atualizado || "")));
 
-  // guarda também o último endereço que funcionou neste tablet
+  // guarda também o último endereço que funcionou neste aparelho
   try {
     const ult = JSON.parse(localStorage.getItem("renascer_ult") || "{}");
     if (ult.url && ult.url.startsWith("http") && !vistos.has(ult.url)) {
-      candidatos.push({ url: ult.url, atualizado: "" });
+      cands.push({ url: ult.url, atualizado: "" });
     }
   } catch (e) {}
 
-  // confere se o endereço responde antes de mandar o usuário pra lá
-  // (o /api/ping devolve "ok" só quando o túnel e o servidor estão vivos)
-  const probe = (url) => new Promise((ok) => {
+  return cands;
+}
+
+// Confere se o endereço responde antes de mandar o usuário pra lá
+// (o /api/ping devolve "ok" só quando o túnel e o servidor estão vivos)
+function probe(url) {
+  return new Promise((ok) => {
     const c = new AbortController();
     const timer = setTimeout(() => { c.abort(); ok(false); }, 8000);
     fetch(url.replace(/\/+$/, "") + "/api/ping",
@@ -78,31 +97,62 @@
       .then((r) => { clearTimeout(timer); ok(!!r.ok); })
       .catch(() => { clearTimeout(timer); ok(false); });
   });
+}
 
-  for (const d of candidatos) {
-    if (await probe(d.url)) {
-      try { localStorage.setItem("renascer_ult", JSON.stringify({ url: d.url })); } catch (e) {}
-      document.getElementById("msg").textContent = "Redirecionando pro sistema…";
-      setTimeout(() => { location.href = d.url; }, 500);
-      return;
-    }
+function mostrarManual(url) {
+  if (url) {
+    $linkManual.href = url;
+    $linkManual.textContent = "Abrir agora";
+    $manual.style.display = "block";
   }
+}
 
-  // Nenhuma fonte/ endereço respondeu: mostra erro e o último endereço conhecido
-  document.getElementById("esp").style.display = "none";
-  const err = document.getElementById("err");
-  err.style.display = "block";
-  err.textContent = "O sistema ainda não respondeu. " +
-    "Confira se o PC está ligado e o servidor rodando; toque em 'Abrir agora' em alguns segundos.";
-  try {
-    const ult = JSON.parse(localStorage.getItem("renascer_ult") || "{}");
-    if (ult.url) {
-      const m = document.getElementById("manual");
-      m.style.display = "block";
-      document.getElementById("linkManual").href = ult.url;
+function falhou(tentativa) {
+  $err.style.display = "block";
+  $err.textContent =
+    "O sistema ainda não respondeu (tentativa " + tentativa + " de " + MAX_TENTATIVAS + "). " +
+    "Confira se o PC está ligado e o servidor rodando — a página continua tentando sozinha.";
+
+  // Últimos recursos: botão de nova tentativa + link direto pro endereço mais fresco
+  buscarCandidatos().then((cands) => {
+    mostrarManual(cands.length ? cands[0].url : null);
+    if (!cands.length) {
+      try {
+        const ult = JSON.parse(localStorage.getItem("renascer_ult") || "{}");
+        mostrarManual(ult.url);
+      } catch (e) {}
     }
-  } catch (e) {}
-})();
+    const btn = document.getElementById("btnTentar");
+    if (btn) btn.style.display = "inline-block";
+  });
+}
+
+async function tentarAbrir() {
+  for (let n = 1; n <= MAX_TENTATIVAS; n++) {
+    $msg.textContent = n === 1
+      ? "Abrindo o sistema…"
+      : "Aguardando o servidor ligar… (tentativa " + n + " de " + MAX_TENTATIVAS + ")";
+    $err.style.display = "none";
+
+    const cands = await buscarCandidatos();
+    for (const d of cands) {
+      if (await probe(d.url)) {
+        try { localStorage.setItem("renascer_ult", JSON.stringify({ url: d.url })); } catch (e) {}
+        $msg.textContent = "Redirecionando pro sistema…";
+        setTimeout(() => { location.href = d.url; }, 500);
+        return;
+      }
+    }
+    if (n < MAX_TENTATIVAS) await dormir(ESPERA);
+  }
+  falhou(MAX_TENTATIVAS);
+}
+
+document.getElementById("btnTentar").addEventListener("click", (ev) => {
+  ev.preventDefault();
+  tentarAbrir();
+});
+tentarAbrir();
 </script>
 </body>
 </html>
