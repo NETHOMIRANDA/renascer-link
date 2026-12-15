@@ -60,12 +60,22 @@
     .filter(d => d && !vistos.has(d.url) && vistos.add(d.url))
     .sort((a, b) => String(b.atualizado || "").localeCompare(String(a.atualizado || "")));
 
+  // guarda também o último endereço que funcionou neste tablet
+  try {
+    const ult = JSON.parse(localStorage.getItem("renascer_ult") || "{}");
+    if (ult.url && ult.url.startsWith("http") && !vistos.has(ult.url)) {
+      candidatos.push({ url: ult.url, atualizado: "" });
+    }
+  } catch (e) {}
+
   // confere se o endereço responde antes de mandar o usuário pra lá
+  // (o /api/ping devolve "ok" só quando o túnel e o servidor estão vivos)
   const probe = (url) => new Promise((ok) => {
     const c = new AbortController();
-    const timer = setTimeout(() => { c.abort(); ok(false); }, 7000);
-    fetch(url, { mode: "no-cors", signal: c.signal, cache: "no-store" })
-      .then(() => { clearTimeout(timer); ok(true); })
+    const timer = setTimeout(() => { c.abort(); ok(false); }, 8000);
+    fetch(url.replace(/\/+$/, "") + "/api/ping",
+          { signal: c.signal, cache: "no-store" })
+      .then((r) => { clearTimeout(timer); ok(!!r.ok); })
       .catch(() => { clearTimeout(timer); ok(false); });
   });
 
