@@ -30,31 +30,60 @@
 
 <script>
 (async () => {
-  // O servidor grava aqui o endereço atual do túnel (com "cache-buster")
-  const alvos = [
-    "https://raw.githubusercontent.com/NETHOMIRANDA/renascer-link/main/link.json?t=" + Date.now(),
-    "https://cdn.jsdelivr.net/gh/NETHOMIRANDA/renascer-link@main/link.json?t=" + Date.now()
+  const t = Date.now();
+  // Várias fontes do MESMO arquivo — a gente usa a mais recente entre elas
+  // (cada CDN guarda uma cópia por alguns minutos)
+  const fontes = [
+    "https://raw.githubusercontent.com/NETHOMIRANDA/renascer-link/main/link.json?t=" + t,
+    "https://cdn.jsdelivr.net/gh/NETHOMIRANDA/renascer-link@main/link.json?t=" + t,
+    "https://nethomiranda.github.io/renascer-link/link.json?t=" + t,
+    "https://api.github.com/repos/NETHOMIRANDA/renascer-link/contents/link.json"
   ];
-  for (const alvo of alvos) {
+
+  const respostas = await Promise.all(fontes.map(async (alvo) => {
     try {
-      const r = await fetch(alvo, { cache: "no-store" });
-      if (!r.ok) continue;
+      const r = await fetch(alvo, {
+        cache: "no-store",
+        headers: alvo.includes("api.github.com")
+          ? { Accept: "application/vnd.github.raw" } : {}
+      });
+      if (!r.ok) return null;
       const d = await r.json();
-      if (d && d.url && d.url.startsWith("http")) {
-        try { localStorage.setItem("renascer_ult", JSON.stringify({ url: d.url })); } catch (e) {}
-        // dá um tempinho pra pessoa reconhecer, então redireciona
-        document.getElementById("msg").textContent = "Redirecionando pro sistema…";
-        setTimeout(() => { location.href = d.url; }, 600);
-        return;
-      }
-    } catch (e) { /* tenta a próxima fonte */ }
+      if (d && d.url && d.url.startsWith("http")) return d;
+    } catch (e) { /* fonte fora do ar: segue a próxima */ }
+    return null;
+  }));
+
+  // remove duplicados e ordena do mais novo pro mais velho
+  const vistos = new Set();
+  const candidatos = respostas
+    .filter(d => d && !vistos.has(d.url) && vistos.add(d.url))
+    .sort((a, b) => String(b.atualizado || "").localeCompare(String(a.atualizado || "")));
+
+  // confere se o endereço responde antes de mandar o usuário pra lá
+  const probe = (url) => new Promise((ok) => {
+    const c = new AbortController();
+    const timer = setTimeout(() => { c.abort(); ok(false); }, 7000);
+    fetch(url, { mode: "no-cors", signal: c.signal, cache: "no-store" })
+      .then(() => { clearTimeout(timer); ok(true); })
+      .catch(() => { clearTimeout(timer); ok(false); });
+  });
+
+  for (const d of candidatos) {
+    if (await probe(d.url)) {
+      try { localStorage.setItem("renascer_ult", JSON.stringify({ url: d.url })); } catch (e) {}
+      document.getElementById("msg").textContent = "Redirecionando pro sistema…";
+      setTimeout(() => { location.href = d.url; }, 500);
+      return;
+    }
   }
-  // Nenhuma fonte respondeu: mostra erro e o último endereço conhecido
+
+  // Nenhuma fonte/ endereço respondeu: mostra erro e o último endereço conhecido
   document.getElementById("esp").style.display = "none";
   const err = document.getElementById("err");
   err.style.display = "block";
-  err.textContent = "Não consegui pegar o endereço agora. " +
-    "Confira se o INICIAR_TABLETS.bat está rodando no PC e toque em 'Abrir agora' em alguns segundos.";
+  err.textContent = "O sistema ainda não respondeu. " +
+    "Confira se o PC está ligado e o servidor rodando; toque em 'Abrir agora' em alguns segundos.";
   try {
     const ult = JSON.parse(localStorage.getItem("renascer_ult") || "{}");
     if (ult.url) {
